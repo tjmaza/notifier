@@ -66,18 +66,36 @@ send_diag() {
 TRANSITION_FAILED=0 OTHER_FAILED=0
 transition() { say "$1" "$2" || { echo "WARN: Transition not confirmed"; TRANSITION_FAILED=1; }; }
 
-# --- Silence (/silencio) ----------------------------------------------------------
+describe_status() {
+  case $STATUS in
+    CLOSED)        echo "cerrado desde $(art "$SINCE")" ;;
+    POSSIBLY_OPEN) echo "posiblemente abierto desde $(art "$SINCE")" ;;
+    *)             echo "sin datos aún" ;;
+  esac
+}
+describe_signature() {
+  case $LAST_SIGNATURE in
+    redirect_text) echo "redirección y texto" ;;
+    redirect)      echo "solo redirección (el texto cambió)" ;;
+    text)          echo "solo texto (la redirección cambió)" ;;
+    *)             echo "ninguna aún" ;;
+  esac
+}
+
+# --- Commands (/silencio, /estado) ---------------------------------------------------
 # Updates are confirmed only by the next call's offset, which comes from saved state,
-# so a Run whose state is not saved re-reads them.
-MUTE_REQ=0
+# so a Run whose state is not saved re-reads them. Test runs skip this to avoid double replies.
+MUTE_REQ=0 STATE_REQ=0
 if [[ $TEST == 0 ]] \
    && upd=$(curl -s --max-time 20 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates?offset=$TG_OFFSET&timeout=0" 2>/dev/null) \
    && jq -e '.ok == true' >/dev/null 2>&1 <<< "$upd"; then
   last=$(jq '[.result[].update_id] | max // empty' <<< "$upd")
   [[ -n $last ]] && TG_OFFSET=$(( last + 1 ))
-  jq -e --arg c "$TELEGRAM_CHAT_ID" \
-     'any(.result[]; (.message.chat.id | tostring) == $c and ((.message.text // "") | startswith("/silencio")))' \
-     >/dev/null 2>&1 <<< "$upd" && MUTE_REQ=1
+  cmd() { jq -e --arg c "$TELEGRAM_CHAT_ID" --arg p "$1" \
+            'any(.result[]; (.message.chat.id | tostring) == $c and ((.message.text // "") | startswith($p)))' \
+            >/dev/null 2>&1 <<< "$upd"; }
+  cmd /silencio && MUTE_REQ=1
+  cmd /estado && STATE_REQ=1
 fi
 
 # Avoid hitting the Site at exact 5-minute marks.
@@ -192,22 +210,24 @@ fi
 # --- Heartbeat: first Run at or after 09:00 ART on a day without one ------------------------
 TODAY=$(TZ=$TZ_AR date -d "@$NOW" +%F); HOUR=$(TZ=$TZ_AR date -d "@$NOW" +%H)
 if [[ $TEST == 0 && $HB_DATE != "$TODAY" ]] && (( 10#$HOUR >= 9 )); then
-  case $STATUS in
-    CLOSED)        st="cerrado desde $(art "$SINCE")" ;;
-    POSSIBLY_OPEN) st="posiblemente abierto desde $(art "$SINCE")" ;;
-    *)             st="sin datos aún" ;;
-  esac
-  case $LAST_SIGNATURE in
-    redirect_text) sig="redirección y texto" ;;
-    redirect)      sig="solo redirección (el texto cambió)" ;;
-    text)          sig="solo texto (la redirección cambió)" ;;
-    *)             sig="ninguna aún" ;;
-  esac
-  if say "🤖 Sigo vivo. Estado: $st. Salud: $HEALTH. Chequeos desde el último aviso: $HB_CHECKS ($HB_UNKNOWN sin respuesta). Firma de cierre: $sig." 0; then
+  if say "🤖 Sigo vivo. Estado: $(describe_status). Salud: $HEALTH. Chequeos desde el último aviso: $HB_CHECKS ($HB_UNKNOWN sin respuesta). Firma de cierre: $(describe_signature)." 0; then
     HB_DATE=$TODAY HB_CHECKS=0 HB_UNKNOWN=0
   else
     OTHER_FAILED=1
   fi
+fi
+
+# --- /estado: reply with this Run's view of the state -----------------------------------
+if (( STATE_REQ )); then
+  seen='ninguno aún'; (( LAST_SEEN_AT > 0 )) && seen=$(art "$LAST_SEEN_AT")
+  muted=no; (( MUTED )) && muted=sí
+  say "📋 Estado: $(describe_status)
+Salud: $HEALTH ($UNKNOWN_STREAK sin respuesta seguidos)
+Último chequeo con respuesta: $seen
+Silenciado: $muted
+Heartbeat: ${HB_DATE:-ninguno aún} · desde entonces $HB_CHECKS chequeos ($HB_UNKNOWN sin respuesta)
+Firma de cierre: $(describe_signature)
+Keep-alive: ${KEEPALIVE_MONTH:-ninguno aún}" 0 || echo "WARN: /estado reply not sent"
 fi
 
 # --- Keep-alive ---------------------------------------------------------------------
