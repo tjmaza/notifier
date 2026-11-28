@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One Check per Run. Terms (Check, Attempt, Result, Status, Health, Transition...) follow the private glossary.
-# Logs print only the Result: the repo and its run logs are public.
+# Logs never print the URL, the Closed signatures or message text: the repo and its run logs are public.
 set -uo pipefail
 
 for v in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID SITE_URL CLOSED_PAGE CLOSED_REASON CLOSED_TEXT; do
