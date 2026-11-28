@@ -91,8 +91,10 @@ if [[ $TEST == 0 ]] \
    && jq -e '.ok == true' >/dev/null 2>&1 <<< "$upd"; then
   last=$(jq '[.result[].update_id] | max // empty' <<< "$upd")
   [[ -n $last ]] && TG_OFFSET=$(( last + 1 ))
+  # Exact command token; Telegram may append @botname when picked from the menu.
   cmd() { jq -e --arg c "$TELEGRAM_CHAT_ID" --arg p "$1" \
-            'any(.result[]; (.message.chat.id | tostring) == $c and ((.message.text // "") | startswith($p)))' \
+            'any(.result[]; (.message.chat.id | tostring) == $c
+                 and ((.message.text // "") | test("^" + $p + "(@\\w+)?(\\s|$)")))' \
             >/dev/null 2>&1 <<< "$upd"; }
   cmd /silencio && MUTE_REQ=1
   cmd /estado && STATE_REQ=1
