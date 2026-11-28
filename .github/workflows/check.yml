@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Cache entries are immutable: restore the newest by prefix, save under a new key.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: .state
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
@@ -44,7 +44,7 @@ jobs:
 
       # always(): a failed Heartbeat or Reminder fails the job but its state must still be saved.
       - if: always() && steps.run.outputs.save == '1'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .state
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
