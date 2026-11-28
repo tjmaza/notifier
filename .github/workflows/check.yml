@@ -1,0 +1,50 @@
+name: check
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Override URL (test only; leave empty)'
+        required: false
+        default: ''
+  schedule:
+    - cron: '2-59/5 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cache entries are immutable: restore the newest by prefix, save under a new key.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-
+
+      - id: run
+        run: bash check.sh
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID:   ${{ secrets.TELEGRAM_CHAT_ID }}
+          SITE_URL:           ${{ secrets.SITE_URL }}
+          CLOSED_PAGE:        ${{ secrets.CLOSED_PAGE }}
+          CLOSED_REASON:      ${{ secrets.CLOSED_REASON }}
+          CLOSED_TEXT:        ${{ secrets.CLOSED_TEXT }}
+          TARGET_URL:         ${{ inputs.url }}
+
+      # always(): a failed Heartbeat or Reminder fails the job but its state must still be saved.
+      - if: always() && steps.run.outputs.save == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
